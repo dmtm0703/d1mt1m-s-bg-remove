@@ -3,32 +3,31 @@ from flask_cors import CORS
 import io
 import os
 from PIL import Image
+from rembg import remove, new_session
 
 app = Flask(__name__)
-CORS(app) # Это важно, чтобы браузер не блокировал запросы
+# Настраиваем CORS максимально открыто
+CORS(app, resources={r"/*": {"origins": "*"}})
 
-# 1. Добавляем главную страницу, чтобы по ссылке не было 404
+# Создаем сессию с легкой моделью u2netp (специально для слабых серверов)
+session = new_session("u2netp")
+
 @app.route('/', methods=['GET'])
 def index():
-    return "Backend is running! Use /remove-bg endpoint for POST requests.", 200
+    return "Backend is running!", 200
 
-# 2. Основной путь для удаления фона
 @app.route('/remove-bg', methods=['POST'])
 def process_image():
-    # Импортируем rembg здесь, чтобы сервер запускался мгновенно
-    from rembg import remove
-    
     if 'file' not in request.files:
         return jsonify({"error": "No file part"}), 400
     
     file = request.files['file']
-    if file.filename == '':
-        return jsonify({"error": "No selected file"}), 400
-
+    
     try:
         input_image = Image.open(file.stream)
-        # Убираем фон
-        output_image = remove(input_image)
+        
+        # Используем легкую модель, чтобы сервер не упал
+        output_image = remove(input_image, session=session)
         
         img_io = io.BytesIO()
         output_image.save(img_io, 'PNG')
@@ -36,6 +35,8 @@ def process_image():
         
         return send_file(img_io, mimetype='image/png')
     except Exception as e:
+        # Если всё-таки упадет, мы увидим причину в логах
+        print(f"Error processing image: {e}")
         return jsonify({"error": str(e)}), 500
 
 if __name__ == '__main__':
